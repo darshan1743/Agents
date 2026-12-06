@@ -31,6 +31,8 @@ class Settings(BaseSettings):
 
     # Toggle chaos / fault-injection endpoints
     chaos_enabled: bool = True
+    # Directory used by the bounded disk_fill fault (deleted on /chaos/reset)
+    chaos_disk_dir: str = "logs/chaos_disk"
 
 
 @lru_cache

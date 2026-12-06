@@ -7,6 +7,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.chaos_state import DownstreamTimeoutError, RateLimitedError
 from app.config import get_settings
 from app.db import check_db_connection, init_db
 from app.logging_config import configure_logging
@@ -15,7 +16,7 @@ from app.metrics import (
     HTTP_REQUEST_DURATION_SECONDS,
     HTTP_REQUESTS_TOTAL,
 )
-from app.routers import chaos, health, orders
+from app.routers import chaos, health, lab, orders
 
 logger = structlog.get_logger(__name__)
 
@@ -109,10 +110,47 @@ def create_app() -> FastAPI:
         response.headers["X-Request-ID"] = request_id
         return response
 
+    @app.exception_handler(DownstreamTimeoutError)
+    async def downstream_timeout_handler(request: Request, exc: DownstreamTimeoutError):
+        logger.error(
+            "downstream_timeout",
+            dependency=exc.dependency,
+            timeout_ms=exc.timeout_ms,
+            error_type="DownstreamTimeoutError",
+            error=str(exc),
+        )
+        return JSONResponse(
+            status_code=504,
+            content={
+                "detail": str(exc),
+                "error_type": "DownstreamTimeoutError",
+                "dependency": exc.dependency,
+            },
+        )
+
+    @app.exception_handler(RateLimitedError)
+    async def rate_limited_handler(request: Request, exc: RateLimitedError):
+        logger.warning(
+            "request_rate_limited",
+            reason=exc.reason,
+            retry_after_seconds=exc.retry_after_seconds,
+            error_type="RateLimitedError",
+        )
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": str(exc),
+                "error_type": "RateLimitedError",
+                "reason": exc.reason,
+            },
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
     app.include_router(health.router)
     app.include_router(orders.router)
     if settings.chaos_enabled:
         app.include_router(chaos.router)
+        app.include_router(lab.router)
 
     return app
 

@@ -83,8 +83,39 @@ Or run them in separate terminals:
 ```
 
 * Live Native SRE Dashboard: `http://127.0.0.1:8001/`
+* **Browser Incident Lab UI:** `http://127.0.0.1:8000/lab`
 * Target App Swagger UI: `http://127.0.0.1:8000/docs`
 * AIOps Control Plane Swagger UI: `http://127.0.0.1:8001/docs`
+
+---
+
+## Incident Lab (`http://127.0.0.1:8000/lab`)
+
+The Target Service hosts a self-contained, zero-npm dark-theme **Incident Lab** UI at `http://127.0.0.1:8000/lab` (linked directly from the AIOps SRE Console header) with one-click **Scenario Presets**, an in-process synthetic **Traffic Generator** (`POST /chaos/traffic`), live `/readyz` + `/chaos/state` polling, and **Reset All Faults**.
+
+### Supported Chaos Fault Types
+| Fault Type | Effect | Watcher Alert |
+| --- | --- | --- |
+| `cpu_spike` | Bounded background CPU burner threads (`duration_seconds`, `threads`) | `high_cpu` |
+| `dependency_timeout` | Simulated downstream `payment-gateway` / `inventory-service` timeout (HTTP 504) | `downstream_timeout` |
+| `slow_db` | Real `SELECT pg_sleep(...)` on PostgreSQL (sleep fallback on SQLite) | `high_latency` |
+| `disk_fill` | Bounded junk files under `logs/chaos_disk/` (cap <= 256 MB, cleaned on reset) | `disk_pressure` |
+| `rate_limit_storm` | HTTP 429 throttling with `Retry-After` header | `rate_limit_storm` |
+| `bad_deploy_config` | Partial outage: `KeyError` on `POST /api/v1/orders` while `GET` stays healthy | `partial_outage_bad_deploy` |
+| `error_spike` | Unhandled `RuntimeError` 500s across order routes | `high_5xx_error_rate` |
+| `slow_query` | Artificial handler latency breaching p95 SLO | `high_latency` |
+| `pool_exhaustion` | Holds SQLAlchemy connections open to saturate `QueuePool` | `db_pool_saturation` |
+| `memory_leak` | Allocates retained `bytearray` chunks (freed on reset) | telemetry / `/chaos/state` |
+| `log_injection` | Adversarial prompt-injection payload in logs (quarantined by guardrails) | `suspicious_log_injection` |
+| `db_lock_contention` | Bounded `ACCESS EXCLUSIVE` lock on `orders` (Postgres) or simulated wait | `high_latency` / 5xx |
+| `cache_stampede` | Cache-miss latency penalty + 429 burst shedding | `rate_limit_storm` / `high_latency` |
+
+```bash
+# Example CLI usage for new faults and synthetic traffic
+.venv/bin/python -m app.chaos_cli trigger rate_limit_storm --rate 0.6 --retry-after-seconds 5
+.venv/bin/python -m app.chaos_cli traffic --requests 30 --path /api/v1/orders --method POST
+.venv/bin/python -m app.chaos_cli reset
+```
 
 ---
 

@@ -29,3 +29,35 @@ ACTIVE_CHAOS_FAULTS = Gauge(
     "Indicates whether a chaos fault is currently active (1=active, 0=inactive)",
     ["fault_type"],
 )
+
+DOWNSTREAM_TIMEOUTS_TOTAL = Counter(
+    "app_downstream_timeouts_total",
+    "Total simulated downstream dependency timeouts (HTTP 504)",
+    ["dependency"],
+)
+
+RATE_LIMITED_TOTAL = Counter(
+    "app_rate_limited_total",
+    "Total requests rejected with HTTP 429 by rate limiting / cache stampede protection",
+    ["reason"],
+)
+
+CHAOS_DISK_BYTES = Gauge(
+    "app_chaos_disk_bytes",
+    "Bytes of junk data currently written by the disk_fill chaos fault",
+)
+
+DISK_FREE_RATIO = Gauge(
+    "app_disk_free_ratio",
+    "Free-space ratio (0..1) of the filesystem hosting the service log directory",
+)
+
+PROCESS_CPU_BUSY = Gauge(
+    "app_process_cpu_busy",
+    "Process CPU busy ratio (CPU seconds / wall seconds) since the previous metrics scrape",
+)
+
+CHAOS_CPU_BURN_THREADS = Gauge(
+    "app_chaos_cpu_burn_threads",
+    "Number of active cpu_spike chaos burner threads",
+)

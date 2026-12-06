@@ -421,6 +421,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="pill" id="pill-rag"><strong>RAG_BACKEND:</strong> <span>loading...</span></div>
       <div class="pill" id="pill-llm"><strong>LLM:</strong> <span>loading...</span></div>
       <div class="pill" id="pill-cost"><strong>LLM Cost:</strong> <span>$0.000000</span></div>
+      <a href="http://127.0.0.1:8000/lab" target="_blank" rel="noopener" class="pill" style="text-decoration:none; border-color: rgba(91, 140, 255, 0.55); color: var(--accent);"><strong>Incident Lab &rarr;</strong></a>
     </div>
   </header>
 
