@@ -82,3 +82,24 @@ class LLMUsageLog(AIOpsBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, index=True
     )
+
+
+class IncidentInvestigation(AIOpsBase):
+    """Persisted multi-agent LangGraph investigation report for an incident."""
+
+    __tablename__ = "incident_investigations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="completed", index=True)
+    root_cause_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    recommended_tier: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    triage_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    rca_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    remediation_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    evidence_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    agent_trace_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )

@@ -10,13 +10,15 @@ from fastapi import Depends, FastAPI, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from aiops.agents.schemas import InvestigationReport
+from aiops.agents.service import IncidentNotFoundError, InvestigationService
 from aiops.config import get_aiops_settings
 from aiops.db import AIOpsSessionLocal, check_aiops_db, get_aiops_db, init_aiops_db
 from aiops.llm.gateway import LLMGateway
 from aiops.models import Incident, KnowledgeChunk, LLMUsageLog
 from aiops.rag.embeddings import get_embedder
 from aiops.rag.store import HybridKnowledgeStore, IndexSummary, RetrievedChunk
-from aiops.schemas import IncidentRead, LLMStatusResponse, RagSearchRequest
+from aiops.schemas import IncidentRead, InvestigationRead, LLMStatusResponse, RagSearchRequest
 from aiops.watcher.service import AlertWatcher, PollReport
 from app.logging_config import configure_logging
 
@@ -98,10 +100,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_aiops_app() -> FastAPI:
     app = FastAPI(
         title="AIOps Frontier Control Plane",
-        version="0.2.0",
+        version="0.3.0",
         description=(
             "Zero-Docker AIOps Control Plane: Postgres Hybrid RAG, Native Alert Watcher, "
-            "Incident Deduplication, and Multi-Provider DeepSeek/Gemini LLM Gateway."
+            "LangGraph Multi-Agent Incident Triage & RCA, and Multi-Provider DeepSeek/Gemini "
+            "LLM Gateway."
         ),
         lifespan=lifespan,
     )
@@ -158,6 +161,34 @@ def create_aiops_app() -> FastAPI:
                 status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found"
             )
         return _to_incident_read(row)
+
+    @app.post(
+        "/api/v1/incidents/{incident_id}/investigate",
+        response_model=InvestigationReport,
+        tags=["agents"],
+    )
+    def investigate_incident(incident_id: int, db: AIOpsDb) -> InvestigationReport:
+        service = InvestigationService(settings=get_aiops_settings())
+        try:
+            return service.investigate_incident(db=db, incident_id=incident_id)
+        except IncidentNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+
+    @app.get(
+        "/api/v1/incidents/{incident_id}/investigations",
+        response_model=list[InvestigationRead],
+        tags=["agents"],
+    )
+    def list_incident_investigations(incident_id: int, db: AIOpsDb) -> list[InvestigationRead]:
+        service = InvestigationService(settings=get_aiops_settings())
+        try:
+            return service.list_investigations(db=db, incident_id=incident_id)
+        except IncidentNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
 
     @app.get("/api/v1/llm/status", response_model=LLMStatusResponse, tags=["llm"])
     def llm_status(db: AIOpsDb) -> LLMStatusResponse:

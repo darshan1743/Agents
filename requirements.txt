@@ -22,6 +22,9 @@ fastembed>=0.6.0,<1.0.0
 litellm>=1.60.0,<2.0.0
 pyyaml>=6.0.0,<7.0.0
 
+# Stage 3: Multi-Agent Incident Triage & Root-Cause Investigation
+langgraph>=0.4.0,<2.0.0
+
 # Development & Testing
 pytest>=8.3.0,<9.0.0
 ruff>=0.7.0,<1.0.0

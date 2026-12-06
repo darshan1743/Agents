@@ -12,6 +12,8 @@ A production-grade Python AIOps platform designed to run **100% locally with zer
   * **Hybrid RAG (`aiops/rag/`):** Section-aware Markdown chunker, zero-cost local `fastembed` ONNX embeddings (`BAAI/bge-small-en-v1.5`), BM25 lexical ranking, and Reciprocal Rank Fusion (RRF) with strict chunk-ID citations.
   * **Native Alert Watcher (`aiops/watcher/`):** Polls `/readyz`, `/metrics`, and `logs/app.jsonl` without Docker Prometheus/Alertmanager/Loki, deduplicating alerts into Postgres `incidents` and auto-resolving cleared faults.
   * **Multi-Model LLM Gateway (`aiops/llm/`):** `LiteLLM` router configured for **DeepSeek API** primary (`deepseek/deepseek-chat` & `deepseek/deepseek-reasoner`) with automatic **Gemini API** (`gemini/gemini-2.5-flash`) fallback and Postgres cost/token logging.
+  * **Read-Only Diagnostic Tools (`aiops/tools/`):** Strictly read-only target health (`/readyz`, `/chaos/state`), Prometheus `/metrics`, recent git history, Hybrid RAG runbook lookup, and a deterministic log sanitizer that redacts adversarial prompt-injection payloads before any LLM call.
+  * **LangGraph Multi-Agent Investigation Pipeline (`aiops/agents/`):** 4-node `StateGraph` (`router_node` → `investigator_node` → `rag_researcher_node` → `rca_planner_node`) with `MemorySaver` checkpointing, strict Pydantic v2 structured outputs, runbook-grounded RCA & tiered remediation plans, security guardrails, and Postgres `incident_investigations` persistence.
 
 ---
 
@@ -83,6 +85,32 @@ curl http://127.0.0.1:8001/api/v1/incidents
 
 ---
 
+## Try Stage 3 End-to-End (LangGraph Multi-Agent Investigation)
+
+Ensure `DEEPSEEK_API_KEY` is configured in `.env`, Postgres tables are initialized (`.venv/bin/python -m scripts.init_db`), and both services are running (`.venv/bin/python -m scripts.dev`):
+
+```bash
+# 1. Trigger a database connection pool saturation fault on the Target App
+.venv/bin/python -m app.chaos_cli trigger pool_exhaustion --hold-connections 8
+
+# 2. Poll the watcher to open a live `db_pool_saturation` incident
+curl -X POST http://127.0.0.1:8001/api/v1/watcher/poll
+curl http://127.0.0.1:8001/api/v1/incidents
+
+# 3. Run the 4-node LangGraph investigation via API (replace 1 with your incident ID)
+curl -X POST http://127.0.0.1:8001/api/v1/incidents/1/investigate
+curl http://127.0.0.1:8001/api/v1/incidents/1/investigations
+
+# Or run directly via the Investigation CLI:
+.venv/bin/python -m aiops.agents.cli investigate --latest
+.venv/bin/python -m aiops.agents.cli investigate 1
+
+# 4. Reset faults when done
+.venv/bin/python -m app.chaos_cli reset
+```
+
+---
+
 ## Running Tests & Linting
 
 ```bash
@@ -95,6 +123,6 @@ curl http://127.0.0.1:8001/api/v1/incidents
 ## Project Roadmap
 * **Stage 1 (Done):** Target FastAPI service + local PostgreSQL + native JSON logs & Prometheus metrics + chaos fault injector.
 * **Stage 2 (Done):** Seeded Python runbooks/postmortems + Postgres Hybrid RAG (`fastembed` + BM25 + RRF) + Native Alert Watcher + DeepSeek/Gemini `LiteLLM` Gateway + AIOps Control Plane API.
-* **Stage 3 (Next):** LangGraph multi-agent incident triage & root-cause investigation pipeline (Router, Log/Metric Investigator, RAG Researcher, Remediation Planner).
-* **Stage 4:** Deterministic guardrail policy engine, HITL approval gate (LangGraph `interrupt()` + approval UI), and safe auto-remediation with post-check verification.
+* **Stage 3 (Done):** LangGraph 4-node multi-agent incident triage & root-cause investigation pipeline (Triage Router, Read-Only Investigator with deterministic log prompt-injection sanitizer, Hybrid RAG Researcher, RCA & Remediation Planner) + Postgres `incident_investigations` persistence + API & CLI.
+* **Stage 4 (Next):** Deterministic guardrail policy engine, HITL approval gate (LangGraph `interrupt()` + approval UI), and safe auto-remediation with post-check verification.
 * **Stage 5:** Native LLM observability (`arize-phoenix`) + golden incident replay eval suite + eval-gated GitHub Actions CI/CD.

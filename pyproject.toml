@@ -1,6 +1,6 @@
 [project]
 name = "aiops-frontier"
-version = "0.2.0"
+version = "0.3.0"
 description = "Zero-Docker Autonomous L1/L2 AIOps Incident Triage & Safe Remediation System (Python + PostgreSQL)"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
@@ -19,6 +19,7 @@ dependencies = [
     "fastembed>=0.6.0,<1.0.0",
     "litellm>=1.60.0,<2.0.0",
     "pyyaml>=6.0.0,<7.0.0",
+    "langgraph>=0.4.0,<2.0.0",
 ]
 
 [dependency-groups]

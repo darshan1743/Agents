@@ -37,3 +37,18 @@ class LLMStatusResponse(BaseModel):
     total_calls: int
     fallback_calls: int
     total_cost_usd: float
+
+
+class InvestigationRead(BaseModel):
+    id: int
+    incident_id: int
+    status: str
+    root_cause_summary: str
+    confidence: float
+    recommended_tier: str
+    triage: dict[str, Any]
+    rca: dict[str, Any]
+    remediation: dict[str, Any]
+    evidence: dict[str, Any]
+    agent_trace: list[dict[str, Any]]
+    created_at: datetime
