@@ -33,6 +33,7 @@ class LLMGateway:
 
     def __init__(self, settings: AIOpsSettings) -> None:
         self.settings = settings
+        litellm.suppress_debug_info = True
         # Propagate configured keys to environment for LiteLLM providers
         if settings.deepseek_api_key:
             os.environ["DEEPSEEK_API_KEY"] = settings.deepseek_api_key

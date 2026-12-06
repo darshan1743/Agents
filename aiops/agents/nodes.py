@@ -18,7 +18,7 @@ from aiops.agents.schemas import (
 )
 from aiops.config import AIOpsSettings
 from aiops.llm.gateway import LLMGateway, LLMResult
-from aiops.rag.store import HybridKnowledgeStore
+from aiops.rag.store import BaseKnowledgeStore
 from aiops.tools.investigation import (
     inspect_recent_git_commits,
     inspect_recent_logs,
@@ -211,7 +211,7 @@ def make_investigator_node(
 def make_rag_researcher_node(
     *,
     db: Session,
-    store: HybridKnowledgeStore,
+    store: BaseKnowledgeStore,
 ):
     """Node 3: RAG Researcher — retrieves grounded runbooks & postmortems with strict citations."""
 

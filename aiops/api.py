@@ -16,8 +16,8 @@ from aiops.config import get_aiops_settings
 from aiops.db import AIOpsSessionLocal, check_aiops_db, get_aiops_db, init_aiops_db
 from aiops.llm.gateway import LLMGateway
 from aiops.models import Incident, KnowledgeChunk, LLMUsageLog
-from aiops.rag.embeddings import get_embedder
-from aiops.rag.store import HybridKnowledgeStore, IndexSummary, RetrievedChunk
+from aiops.rag.factory import get_knowledge_store
+from aiops.rag.store import BaseKnowledgeStore, IndexSummary, RetrievedChunk
 from aiops.schemas import IncidentRead, InvestigationRead, LLMStatusResponse, RagSearchRequest
 from aiops.watcher.service import AlertWatcher, PollReport
 from app.logging_config import configure_logging
@@ -26,13 +26,8 @@ logger = structlog.get_logger(__name__)
 AIOpsDb = Annotated[Session, Depends(get_aiops_db)]
 
 
-def _get_rag_store() -> HybridKnowledgeStore:
-    settings = get_aiops_settings()
-    embedder = get_embedder(
-        backend=settings.embedding_backend,
-        model_name=settings.embedding_model,
-    )
-    return HybridKnowledgeStore(embedder=embedder)
+def _get_rag_store() -> BaseKnowledgeStore:
+    return get_knowledge_store(get_aiops_settings())
 
 
 def _to_incident_read(row: Incident) -> IncidentRead:
@@ -83,7 +78,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 logger.info("rag_auto_indexed", **summary.model_dump())
         if settings.watcher_enabled:
             watcher_task = asyncio.create_task(_watcher_loop())
-        logger.info("aiops_startup_complete", watcher_enabled=settings.watcher_enabled)
+        logger.info(
+            "aiops_startup_complete",
+            watcher_enabled=settings.watcher_enabled,
+            rag_backend=settings.rag_backend,
+        )
     else:
         logger.error("aiops_startup_db_unreachable", error=err)
 
@@ -111,11 +110,13 @@ def create_aiops_app() -> FastAPI:
 
     @app.get("/healthz", tags=["observability"])
     def healthz() -> dict[str, object]:
+        settings = get_aiops_settings()
         ok, err = check_aiops_db()
         return {
             "status": "ok" if ok else "degraded",
             "service": "aiops-control-plane",
             "database": "connected" if ok else f"unreachable: {err}",
+            "rag_backend": settings.rag_backend,
         }
 
     @app.post("/api/v1/rag/index", response_model=IndexSummary, tags=["rag"])

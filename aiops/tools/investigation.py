@@ -10,7 +10,7 @@ import httpx
 import numpy as np
 from sqlalchemy.orm import Session
 
-from aiops.rag.store import HybridKnowledgeStore
+from aiops.rag.store import BaseKnowledgeStore
 from aiops.watcher.parsers import (
     detect_prompt_injection,
     parse_prometheus_metrics,
@@ -316,7 +316,7 @@ def inspect_recent_git_commits(
 
 def search_runbooks(
     db: Session,
-    store: HybridKnowledgeStore,
+    store: BaseKnowledgeStore,
     query: str,
     top_k: int = 4,
     component: str | None = None,

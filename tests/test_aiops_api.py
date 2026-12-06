@@ -5,6 +5,7 @@ def test_aiops_health_and_rag_endpoints(aiops_client: TestClient) -> None:
     health = aiops_client.get("/healthz")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
+    assert health.json()["rag_backend"] == "postgres"
 
     # Lifespan auto-indexed seeded runbooks; explicit reindex should skip unchanged
     reindex = aiops_client.post("/api/v1/rag/index")

@@ -1,5 +1,6 @@
 import json
 import re
+from abc import ABC, abstractmethod
 from pathlib import Path
 
 import numpy as np
@@ -45,7 +46,28 @@ class RetrievedChunk(BaseModel):
     bm25_score: float
 
 
-class HybridKnowledgeStore:
+class BaseKnowledgeStore(ABC):
+    """Pluggable interface for Hybrid RAG knowledge base backends."""
+
+    @abstractmethod
+    def index_directory(self, db: Session, kb_dir: Path) -> IndexSummary:
+        """Incrementally sync Markdown runbooks/postmortems into the vector store."""
+
+    @abstractmethod
+    def hybrid_search(
+        self,
+        db: Session,
+        query: str,
+        top_k: int = 5,
+        component: str | None = None,
+        doc_type: str | None = None,
+        service: str | None = None,
+        rrf_k: int = 60,
+    ) -> list[RetrievedChunk]:
+        """Run hybrid dense vector + BM25 search fused with Reciprocal Rank Fusion (RRF)."""
+
+
+class HybridKnowledgeStore(BaseKnowledgeStore):
     """Postgres-backed Hybrid RAG store combining dense cosine similarity + BM25 + RRF."""
 
     def __init__(self, embedder: BaseEmbedder) -> None:

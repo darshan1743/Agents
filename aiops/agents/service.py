@@ -21,8 +21,8 @@ from aiops.agents.schemas import (
 from aiops.config import AIOpsSettings, get_aiops_settings
 from aiops.llm.gateway import LLMGateway
 from aiops.models import Incident, IncidentInvestigation, KnowledgeChunk
-from aiops.rag.embeddings import get_embedder
-from aiops.rag.store import HybridKnowledgeStore
+from aiops.rag.factory import get_knowledge_store
+from aiops.rag.store import BaseKnowledgeStore
 from aiops.schemas import InvestigationRead
 
 logger = structlog.get_logger(__name__)
@@ -57,20 +57,13 @@ class InvestigationService:
         *,
         settings: AIOpsSettings | None = None,
         gateway: LLMGateway | None = None,
-        store: HybridKnowledgeStore | None = None,
+        store: BaseKnowledgeStore | None = None,
         http_client: httpx.Client | None = None,
         repo_dir: str | Path = ".",
     ) -> None:
         self.settings = settings or get_aiops_settings()
         self.gateway = gateway or LLMGateway(settings=self.settings)
-        if store is not None:
-            self.store = store
-        else:
-            embedder = get_embedder(
-                backend=self.settings.embedding_backend,
-                model_name=self.settings.embedding_model,
-            )
-            self.store = HybridKnowledgeStore(embedder=embedder)
+        self.store = store if store is not None else get_knowledge_store(self.settings)
         self.http_client = http_client
         self.repo_dir = repo_dir
 

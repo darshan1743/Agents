@@ -27,6 +27,15 @@ class AIOpsSettings(BaseSettings):
     embedding_backend: str = "fastembed"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
 
+    # Pluggable RAG vector backend ("postgres" or "pinecone")
+    rag_backend: str = "postgres"
+    pinecone_api_key: str | None = None
+    pinecone_index_name: str = "aiops-runbooks"
+    pinecone_namespace: str = "knowledge-base"
+    pinecone_cloud: str = "aws"
+    pinecone_region: str = "us-east-1"
+    pinecone_dimension: int = 384
+
     # Native Alert Watcher settings
     watcher_enabled: bool = True
     watcher_interval_seconds: int = 10

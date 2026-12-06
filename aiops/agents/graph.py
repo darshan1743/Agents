@@ -17,7 +17,7 @@ from aiops.agents.nodes import (
 )
 from aiops.config import AIOpsSettings
 from aiops.llm.gateway import LLMGateway
-from aiops.rag.store import HybridKnowledgeStore
+from aiops.rag.store import BaseKnowledgeStore
 
 
 def build_investigation_graph(
@@ -25,7 +25,7 @@ def build_investigation_graph(
     db: Session,
     settings: AIOpsSettings,
     gateway: LLMGateway,
-    store: HybridKnowledgeStore,
+    store: BaseKnowledgeStore,
     http_client: httpx.Client | None = None,
     repo_dir: str | Path = ".",
     checkpointer: Any | None = None,

@@ -9,7 +9,7 @@ A production-grade Python AIOps platform designed to run **100% locally with zer
 * **Local PostgreSQL 18 (`brew services`):** Single persistence layer for target app data, incident state, hybrid RAG chunks/embeddings, and LLM usage audit logs.
 * **Target Service (`:8000` — `app/main.py`):** Production-style FastAPI service with SQLAlchemy connection pooling, native Prometheus `/metrics`, structured JSON logs (`logs/app.jsonl`), and a chaos fault-injection engine.
 * **AIOps Control Plane (`:8001` — `aiops/api.py`):**
-  * **Hybrid RAG (`aiops/rag/`):** Section-aware Markdown chunker, zero-cost local `fastembed` ONNX embeddings (`BAAI/bge-small-en-v1.5`), BM25 lexical ranking, and Reciprocal Rank Fusion (RRF) with strict chunk-ID citations.
+  * **Hybrid RAG (`aiops/rag/`):** Section-aware Markdown chunker, zero-cost local `fastembed` ONNX embeddings (`BAAI/bge-small-en-v1.5`), pluggable vector backend (**local PostgreSQL** default or **Pinecone free-tier serverless**), BM25 lexical ranking, and Reciprocal Rank Fusion (RRF) with strict chunk-ID citations.
   * **Native Alert Watcher (`aiops/watcher/`):** Polls `/readyz`, `/metrics`, and `logs/app.jsonl` without Docker Prometheus/Alertmanager/Loki, deduplicating alerts into Postgres `incidents` and auto-resolving cleared faults.
   * **Multi-Model LLM Gateway (`aiops/llm/`):** `LiteLLM` router configured for **DeepSeek API** primary (`deepseek/deepseek-chat` & `deepseek/deepseek-reasoner`) with automatic **Gemini API** (`gemini/gemini-2.5-flash`) fallback and Postgres cost/token logging.
   * **Read-Only Diagnostic Tools (`aiops/tools/`):** Strictly read-only target health (`/readyz`, `/chaos/state`), Prometheus `/metrics`, recent git history, Hybrid RAG runbook lookup, and a deterministic log sanitizer that redacts adversarial prompt-injection payloads before any LLM call.
@@ -41,9 +41,28 @@ uv sync --python 3.13
 # Create Target + AIOps tables in PostgreSQL
 .venv/bin/python -m scripts.init_db
 
-# Index seeded Python runbooks & postmortems into Postgres Hybrid RAG
+# Index seeded Python runbooks & postmortems into the configured Hybrid RAG backend
 .venv/bin/python -m aiops.rag.cli index
 ```
+
+#### Optional: Enable Pinecone Free-Tier Serverless RAG Backend
+By default, Hybrid RAG runs 100% locally on PostgreSQL (`RAG_BACKEND=postgres`). To use a managed **Pinecone free-tier serverless** index instead:
+
+1. Create a free API key in the Pinecone console and set these variables in `.env`:
+   ```env
+   RAG_BACKEND=pinecone
+   PINECONE_API_KEY=<your-pinecone-api-key>
+   PINECONE_INDEX_NAME=aiops-runbooks
+   PINECONE_NAMESPACE=knowledge-base
+   PINECONE_CLOUD=aws
+   PINECONE_REGION=us-east-1
+   PINECONE_DIMENSION=384
+   ```
+2. Index your runbooks (auto-creates the 384-dim cosine serverless index on first run):
+   ```bash
+   .venv/bin/python -m aiops.rag.cli index
+   ```
+3. Verify the active RAG backend at `GET http://127.0.0.1:8001/healthz` (`"rag_backend": "pinecone"`).
 
 ### 5. Run Both Services Locally (No Docker)
 Start both services with a single command:

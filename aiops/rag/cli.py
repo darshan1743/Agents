@@ -1,4 +1,4 @@
-"""CLI for indexing and querying the Postgres-backed Hybrid RAG knowledge base."""
+"""CLI for indexing and querying the pluggable Hybrid RAG knowledge base (Postgres or Pinecone)."""
 
 import argparse
 import json
@@ -7,15 +7,17 @@ from pathlib import Path
 
 from aiops.config import get_aiops_settings
 from aiops.db import AIOpsSessionLocal, init_aiops_db
-from aiops.rag.embeddings import get_embedder
-from aiops.rag.store import HybridKnowledgeStore
+from aiops.rag.factory import get_knowledge_store
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Hybrid RAG Knowledge Base CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("index", help="Incrementally index Markdown runbooks/postmortems into Postgres")
+    sub.add_parser(
+        "index",
+        help="Incrementally index Markdown runbooks/postmortems into the configured RAG backend",
+    )
 
     search_cmd = sub.add_parser("search", help="Run a hybrid RAG query")
     search_cmd.add_argument("query", type=str)
@@ -27,11 +29,7 @@ def main() -> int:
     settings = get_aiops_settings()
     init_aiops_db()
 
-    embedder = get_embedder(
-        backend=settings.embedding_backend,
-        model_name=settings.embedding_model,
-    )
-    store = HybridKnowledgeStore(embedder=embedder)
+    store = get_knowledge_store(settings)
 
     with AIOpsSessionLocal() as db:
         if args.command == "index":

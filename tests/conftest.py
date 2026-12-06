@@ -9,6 +9,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["LOG_FILE"] = ""
 os.environ["CHAOS_ENABLED"] = "true"
 os.environ["EMBEDDING_BACKEND"] = "hash"
+os.environ["RAG_BACKEND"] = "postgres"
 os.environ["WATCHER_ENABLED"] = "false"
 
 from aiops.api import app as aiops_app  # noqa: E402

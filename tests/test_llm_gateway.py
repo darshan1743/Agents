@@ -42,6 +42,7 @@ def test_llm_gateway_fallback_and_structured_output(monkeypatch) -> None:
         fallback_llm_model="gemini/gemini-2.5-flash",
     )
     gateway = LLMGateway(settings=settings)
+    assert litellm.suppress_debug_info is True
 
     with AIOpsSessionLocal() as db:
         parsed, result = gateway.complete_structured(
