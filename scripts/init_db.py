@@ -1,7 +1,8 @@
-"""Initialize local PostgreSQL tables and verify database connectivity."""
+"""Initialize local PostgreSQL tables for both Target Service and AIOps Control Plane."""
 
 import sys
 
+from aiops.db import init_aiops_db
 from app.config import get_settings
 from app.db import check_db_connection, init_db
 
@@ -13,7 +14,8 @@ def main() -> int:
         print(f"[ERROR] Cannot connect to database ({settings.database_url}): {err}")
         return 1
     init_db()
-    print(f"[OK] Database initialized successfully at {settings.database_url}")
+    init_aiops_db()
+    print(f"[OK] Target + AIOps database tables initialized at {settings.database_url}")
     return 0
 
 
