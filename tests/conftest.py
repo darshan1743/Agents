@@ -11,6 +11,7 @@ os.environ["CHAOS_ENABLED"] = "true"
 os.environ["EMBEDDING_BACKEND"] = "hash"
 os.environ["RAG_BACKEND"] = "postgres"
 os.environ["WATCHER_ENABLED"] = "false"
+os.environ["POST_CHECK_WAIT_SECONDS"] = "0.0"
 
 from aiops.api import app as aiops_app  # noqa: E402
 from aiops.db import AIOpsBase, aiops_engine, init_aiops_db  # noqa: E402

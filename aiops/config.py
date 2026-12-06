@@ -51,6 +51,12 @@ class AIOpsSettings(BaseSettings):
     gemini_api_key: str | None = None
     llm_timeout_seconds: int = 30
 
+    # Stage 4: Deterministic Policy Guardrails & Safe Remediation
+    auto_remediate_tier1_enabled: bool = True
+    auto_remediate_min_confidence: float = 0.80
+    post_check_wait_seconds: float = 1.0
+    post_check_max_pool_utilization: float = 0.50
+
     log_level: str = "INFO"
 
 

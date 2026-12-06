@@ -7,6 +7,7 @@ from typing import Annotated
 
 import structlog
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,22 @@ from aiops.llm.gateway import LLMGateway
 from aiops.models import Incident, KnowledgeChunk, LLMUsageLog
 from aiops.rag.factory import get_knowledge_store
 from aiops.rag.store import BaseKnowledgeStore, IndexSummary, RetrievedChunk
-from aiops.schemas import IncidentRead, InvestigationRead, LLMStatusResponse, RagSearchRequest
+from aiops.remediation.service import (
+    InvestigationNotFoundError,
+    RemediationNotFoundError,
+    RemediationService,
+    RemediationStateError,
+)
+from aiops.schemas import (
+    IncidentRead,
+    InvestigationRead,
+    LLMStatusResponse,
+    RagSearchRequest,
+    RemediateRequest,
+    RemediationRead,
+    RemediationReviewRequest,
+)
+from aiops.ui import render_dashboard_html
 from aiops.watcher.service import AlertWatcher, PollReport
 from app.logging_config import configure_logging
 
@@ -99,14 +115,19 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_aiops_app() -> FastAPI:
     app = FastAPI(
         title="AIOps Frontier Control Plane",
-        version="0.3.0",
+        version="0.4.0",
         description=(
-            "Zero-Docker AIOps Control Plane: Postgres Hybrid RAG, Native Alert Watcher, "
-            "LangGraph Multi-Agent Incident Triage & RCA, and Multi-Provider DeepSeek/Gemini "
-            "LLM Gateway."
+            "Zero-Docker AIOps Control Plane: Postgres/Pinecone Hybrid RAG, Native Alert Watcher, "
+            "LangGraph Multi-Agent Incident Triage & RCA, Deterministic Policy Guardrails, "
+            "LangGraph interrupt() HITL Approval Gate, Safe Remediation with Post-Check SLO "
+            "Verification, and Live Native SRE Console."
         ),
         lifespan=lifespan,
     )
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard() -> HTMLResponse:
+        return HTMLResponse(content=render_dashboard_html())
 
     @app.get("/healthz", tags=["observability"])
     def healthz() -> dict[str, object]:
@@ -189,6 +210,120 @@ def create_aiops_app() -> FastAPI:
         except IncidentNotFoundError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+
+    @app.post(
+        "/api/v1/investigations/{investigation_id}/remediate",
+        response_model=RemediationRead,
+        tags=["remediation"],
+    )
+    def remediate_investigation(
+        investigation_id: int,
+        db: AIOpsDb,
+        payload: RemediateRequest | None = None,
+    ) -> RemediationRead:
+        service = RemediationService(settings=get_aiops_settings())
+        force_approval = payload.force_require_approval if payload is not None else False
+        try:
+            return service.start_remediation(
+                db=db,
+                investigation_id=investigation_id,
+                force_require_approval=force_approval,
+            )
+        except InvestigationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+
+    @app.get(
+        "/api/v1/remediations",
+        response_model=list[RemediationRead],
+        tags=["remediation"],
+    )
+    def list_remediations(
+        db: AIOpsDb,
+        remediation_status: Annotated[str | None, Query(alias="status")] = None,
+        incident_id: int | None = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> list[RemediationRead]:
+        service = RemediationService(settings=get_aiops_settings())
+        return service.list_remediations(
+            db=db,
+            status=remediation_status,
+            incident_id=incident_id,
+            limit=limit,
+        )
+
+    @app.get(
+        "/api/v1/remediations/{remediation_id}",
+        response_model=RemediationRead,
+        tags=["remediation"],
+    )
+    def get_remediation(remediation_id: int, db: AIOpsDb) -> RemediationRead:
+        service = RemediationService(settings=get_aiops_settings())
+        try:
+            return service.get_remediation(db=db, remediation_id=remediation_id)
+        except RemediationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+
+    @app.post(
+        "/api/v1/remediations/{remediation_id}/approve",
+        response_model=RemediationRead,
+        tags=["remediation"],
+    )
+    def approve_remediation(
+        remediation_id: int,
+        db: AIOpsDb,
+        payload: RemediationReviewRequest | None = None,
+    ) -> RemediationRead:
+        review = payload or RemediationReviewRequest()
+        service = RemediationService(settings=get_aiops_settings())
+        try:
+            return service.resume_remediation(
+                db=db,
+                remediation_id=remediation_id,
+                approved=True,
+                reviewer=review.reviewer,
+                comment=review.comment,
+            )
+        except RemediationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except RemediationStateError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+
+    @app.post(
+        "/api/v1/remediations/{remediation_id}/reject",
+        response_model=RemediationRead,
+        tags=["remediation"],
+    )
+    def reject_remediation(
+        remediation_id: int,
+        db: AIOpsDb,
+        payload: RemediationReviewRequest | None = None,
+    ) -> RemediationRead:
+        review = payload or RemediationReviewRequest()
+        service = RemediationService(settings=get_aiops_settings())
+        try:
+            return service.resume_remediation(
+                db=db,
+                remediation_id=remediation_id,
+                approved=False,
+                reviewer=review.reviewer,
+                comment=review.comment,
+            )
+        except RemediationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except RemediationStateError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
             ) from exc
 
     @app.get("/api/v1/llm/status", response_model=LLMStatusResponse, tags=["llm"])

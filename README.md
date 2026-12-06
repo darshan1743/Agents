@@ -14,6 +14,9 @@ A production-grade Python AIOps platform designed to run **100% locally with zer
   * **Multi-Model LLM Gateway (`aiops/llm/`):** `LiteLLM` router configured for **DeepSeek API** primary (`deepseek/deepseek-chat` & `deepseek/deepseek-reasoner`) with automatic **Gemini API** (`gemini/gemini-2.5-flash`) fallback and Postgres cost/token logging.
   * **Read-Only Diagnostic Tools (`aiops/tools/`):** Strictly read-only target health (`/readyz`, `/chaos/state`), Prometheus `/metrics`, recent git history, Hybrid RAG runbook lookup, and a deterministic log sanitizer that redacts adversarial prompt-injection payloads before any LLM call.
   * **LangGraph Multi-Agent Investigation Pipeline (`aiops/agents/`):** 4-node `StateGraph` (`router_node` → `investigator_node` → `rag_researcher_node` → `rca_planner_node`) with `MemorySaver` checkpointing, strict Pydantic v2 structured outputs, runbook-grounded RCA & tiered remediation plans, security guardrails, and Postgres `incident_investigations` persistence.
+  * **Deterministic Policy Guardrails (`aiops/guardrails/`):** Fail-closed allowlist engine (`PolicyEngine`) that hard-blocks destructive commands (`DROP TABLE`, `drop_database`, `delete_database`, `rm -rf`, `truncate`, `force-push`, `shutdown -h`), blocks auto-remediation on prompt-injection incidents (forcing `security_quarantine` escalation), and gates Tier 1 auto-fix vs. Tier 2 HITL approval.
+  * **Safe Remediation, LangGraph `interrupt()` HITL & Post-Check SLO Verifier (`aiops/remediation/`):** Compiled LangGraph remediation workflow using `langgraph.types.interrupt()` + `Command(resume=...)` with Postgres `remediation_actions` audit persistence (including restart-durable approval fallback), allowlisted `ActionExecutor`, and `/readyz` + `/metrics` SLO recovery verification (`PostCheckVerifier`).
+  * **Live Native SRE Console (`aiops/ui.py` at `http://127.0.0.1:8001/`):** Zero-npm, self-contained dark SRE web dashboard showing live DB/RAG/LLM status & cost, incidents table, one-click Investigate & Remediate (Auto / Require Approval), Pending HITL Approval cards (`dry_run_preview`, `blast_radius`, `rollback_plan`, Approve / Reject), and an Investigation & Remediation Inspector.
 
 ---
 
@@ -79,6 +82,7 @@ Or run them in separate terminals:
 .venv/bin/uvicorn aiops.api:app --reload --host 127.0.0.1 --port 8001
 ```
 
+* Live Native SRE Dashboard: `http://127.0.0.1:8001/`
 * Target App Swagger UI: `http://127.0.0.1:8000/docs`
 * AIOps Control Plane Swagger UI: `http://127.0.0.1:8001/docs`
 
@@ -130,6 +134,39 @@ curl http://127.0.0.1:8001/api/v1/incidents/1/investigations
 
 ---
 
+## Try Stage 4 End-to-End (Policy Guardrails, HITL `interrupt()`, Safe Remediation & Live Dashboard)
+
+Start both services (`.venv/bin/python -m scripts.dev`), ensure Postgres tables are initialized (`.venv/bin/python -m scripts.init_db`), and open the **Live SRE Console** in your browser:
+
+* **Dashboard URL:** `http://127.0.0.1:8001/`
+
+### Browser Walkthrough
+1. Trigger a chaos fault on the Target Service:
+   ```bash
+   .venv/bin/python -m app.chaos_cli trigger pool_exhaustion --hold-connections 8
+   ```
+2. In `http://127.0.0.1:8001/`, click **Poll Target Now** to open the `db_pool_saturation` incident, then click **Investigate**.
+3. Click **Remediate (Require Approval)** to pause the LangGraph remediation workflow at `interrupt()` — a card appears under **Pending HITL Approvals** displaying `dry_run_preview`, `blast_radius`, and `rollback_plan`.
+4. Click **Approve & Execute** to resume the workflow via `Command(resume=...)`, execute `POST /chaos/reset`, verify `/readyz` + `/metrics` SLO recovery, and automatically transition the incident to `resolved` (or click **Reject** to abort without mutating the target).
+
+### API Walkthrough
+```bash
+# 1. Start remediation (set force_require_approval=false for Tier 1 safe auto-fix)
+curl -X POST http://127.0.0.1:8001/api/v1/investigations/1/remediate \
+  -H "Content-Type: application/json" \
+  -d '{"force_require_approval": true}'
+
+# 2. List pending HITL approvals
+curl "http://127.0.0.1:8001/api/v1/remediations?status=pending_approval"
+
+# 3. Approve (or replace /approve with /reject)
+curl -X POST http://127.0.0.1:8001/api/v1/remediations/1/approve \
+  -H "Content-Type: application/json" \
+  -d '{"reviewer": "darhs", "comment": "Verified blast radius; safe to reset chaos fault"}'
+```
+
+---
+
 ## Running Tests & Linting
 
 ```bash
@@ -141,7 +178,7 @@ curl http://127.0.0.1:8001/api/v1/incidents/1/investigations
 
 ## Project Roadmap
 * **Stage 1 (Done):** Target FastAPI service + local PostgreSQL + native JSON logs & Prometheus metrics + chaos fault injector.
-* **Stage 2 (Done):** Seeded Python runbooks/postmortems + Postgres Hybrid RAG (`fastembed` + BM25 + RRF) + Native Alert Watcher + DeepSeek/Gemini `LiteLLM` Gateway + AIOps Control Plane API.
+* **Stage 2 (Done):** Seeded Python runbooks/postmortems + Postgres/Pinecone Hybrid RAG (`fastembed` + BM25 + RRF) + Native Alert Watcher + DeepSeek/Gemini `LiteLLM` Gateway + AIOps Control Plane API.
 * **Stage 3 (Done):** LangGraph 4-node multi-agent incident triage & root-cause investigation pipeline (Triage Router, Read-Only Investigator with deterministic log prompt-injection sanitizer, Hybrid RAG Researcher, RCA & Remediation Planner) + Postgres `incident_investigations` persistence + API & CLI.
-* **Stage 4 (Next):** Deterministic guardrail policy engine, HITL approval gate (LangGraph `interrupt()` + approval UI), and safe auto-remediation with post-check verification.
-* **Stage 5:** Native LLM observability (`arize-phoenix`) + golden incident replay eval suite + eval-gated GitHub Actions CI/CD.
+* **Stage 4 (Done):** Deterministic policy guardrail engine (`PolicyEngine`), LangGraph `interrupt()` HITL approval gate with durable Postgres audit, allowlisted safe remediation executor with `/readyz` + `/metrics` post-check SLO verification, and live zero-npm SRE Web Dashboard at `http://127.0.0.1:8001/`.
+* **Stage 5 (Next):** Native LLM observability (`arize-phoenix`) + golden incident replay eval suite + eval-gated GitHub Actions CI/CD.

@@ -103,3 +103,32 @@ class IncidentInvestigation(AIOpsBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, index=True
     )
+
+
+class RemediationAction(AIOpsBase):
+    """Persisted Stage 4 policy-gated remediation & HITL approval workflow record."""
+
+    __tablename__ = "remediation_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    investigation_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    thread_id: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
+    action_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    resolved_action: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    resolved_tier: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="pending_approval", index=True
+    )
+    policy_decision_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    execution_result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    verification_result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    reviewer: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
