@@ -17,6 +17,7 @@ from aiops.config import get_aiops_settings
 from aiops.db import AIOpsSessionLocal, check_aiops_db, get_aiops_db, init_aiops_db
 from aiops.llm.gateway import LLMGateway
 from aiops.models import Incident, KnowledgeChunk, LLMUsageLog
+from aiops.observability.drift import ObservabilityMetricsReport, compute_observability_metrics
 from aiops.rag.factory import get_knowledge_store
 from aiops.rag.store import BaseKnowledgeStore, IndexSummary, RetrievedChunk
 from aiops.remediation.service import (
@@ -37,6 +38,7 @@ from aiops.schemas import (
 from aiops.ui import render_dashboard_html
 from aiops.watcher.service import AlertWatcher, PollReport
 from app.logging_config import configure_logging
+from evals.runner import EvalReport, run_golden_evals
 
 logger = structlog.get_logger(__name__)
 AIOpsDb = Annotated[Session, Depends(get_aiops_db)]
@@ -115,12 +117,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_aiops_app() -> FastAPI:
     app = FastAPI(
         title="AIOps Frontier Control Plane",
-        version="0.4.0",
+        version="0.5.0",
         description=(
             "Zero-Docker AIOps Control Plane: Postgres/Pinecone Hybrid RAG, Native Alert Watcher, "
             "LangGraph Multi-Agent Incident Triage & RCA, Deterministic Policy Guardrails, "
             "LangGraph interrupt() HITL Approval Gate, Safe Remediation with Post-Check SLO "
-            "Verification, and Live Native SRE Console."
+            "Verification, LLMOps Drift Monitoring, Golden Replay Evals, and Live SRE Console."
         ),
         lifespan=lifespan,
     )
@@ -346,6 +348,24 @@ def create_aiops_app() -> FastAPI:
             fallback_calls=int(fallback_calls),
             total_cost_usd=round(float(total_cost or 0.0), 6),
         )
+
+    @app.get(
+        "/api/v1/observability/metrics",
+        response_model=ObservabilityMetricsReport,
+        tags=["observability"],
+    )
+    def get_observability_metrics(db: AIOpsDb) -> ObservabilityMetricsReport:
+        return compute_observability_metrics(db=db)
+
+    @app.post(
+        "/api/v1/evals/run",
+        response_model=EvalReport,
+        tags=["evals"],
+    )
+    def run_evals_on_demand(
+        embedding_backend: Annotated[str, Query(pattern="^(hash|fastembed)$")] = "hash",
+    ) -> EvalReport:
+        return run_golden_evals(mode="offline", embedding_backend=embedding_backend)
 
     return app
 

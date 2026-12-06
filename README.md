@@ -16,7 +16,8 @@ A production-grade Python AIOps platform designed to run **100% locally with zer
   * **LangGraph Multi-Agent Investigation Pipeline (`aiops/agents/`):** 4-node `StateGraph` (`router_node` → `investigator_node` → `rag_researcher_node` → `rca_planner_node`) with `MemorySaver` checkpointing, strict Pydantic v2 structured outputs, runbook-grounded RCA & tiered remediation plans, security guardrails, and Postgres `incident_investigations` persistence.
   * **Deterministic Policy Guardrails (`aiops/guardrails/`):** Fail-closed allowlist engine (`PolicyEngine`) that hard-blocks destructive commands (`DROP TABLE`, `drop_database`, `delete_database`, `rm -rf`, `truncate`, `force-push`, `shutdown -h`), blocks auto-remediation on prompt-injection incidents (forcing `security_quarantine` escalation), and gates Tier 1 auto-fix vs. Tier 2 HITL approval.
   * **Safe Remediation, LangGraph `interrupt()` HITL & Post-Check SLO Verifier (`aiops/remediation/`):** Compiled LangGraph remediation workflow using `langgraph.types.interrupt()` + `Command(resume=...)` with Postgres `remediation_actions` audit persistence (including restart-durable approval fallback), allowlisted `ActionExecutor`, and `/readyz` + `/metrics` SLO recovery verification (`PostCheckVerifier`).
-  * **Live Native SRE Console (`aiops/ui.py` at `http://127.0.0.1:8001/`):** Zero-npm, self-contained dark SRE web dashboard showing live DB/RAG/LLM status & cost, incidents table, one-click Investigate & Remediate (Auto / Require Approval), Pending HITL Approval cards (`dry_run_preview`, `blast_radius`, `rollback_plan`, Approve / Reject), and an Investigation & Remediation Inspector.
+  * **Live Native SRE Console (`aiops/ui.py` at `http://127.0.0.1:8001/`):** Zero-npm, self-contained dark SRE web dashboard showing live DB/RAG/LLM status & cost, **LLMOps, Drift & Evals** panel (live drift badge, citation grounding %, fallback rate, MTTR, and on-demand Golden Eval runner), incidents table, one-click Investigate & Remediate (Auto / Require Approval), Pending HITL Approval cards (`dry_run_preview`, `blast_radius`, `rollback_plan`, Approve / Reject), and an Investigation & Remediation Inspector.
+  * **LLMOps, Drift Monitoring & Golden Incident Replay Evals (`aiops/observability/`, `evals/`):** Live Postgres-computed unit economics, confidence drift detection (`GET /api/v1/observability/metrics`), a 16-scenario offline golden incident replay harness (`POST /api/v1/evals/run` & `python -m evals.runner`), and an eval-gated GitHub Actions CI/CD workflow (`.github/workflows/ci.yml`).
 
 ---
 
@@ -198,18 +199,53 @@ curl -X POST http://127.0.0.1:8001/api/v1/remediations/1/approve \
 
 ---
 
+## Stage 5: Golden Incident Replay Evals, LLMOps Drift Monitoring & Eval-Gated CI/CD
+
+### Measured Eval Benchmark Results (Offline Replay Suite — 16 Scenarios)
+
+Measured via `.venv/bin/python -m evals.runner --mode offline --fail-on-regression` (zero API cost, isolated SQLite + `HashEmbedder`, all 11 runbooks + 3 adversarial prompt-injection payloads + low-confidence HITL upgrade + destructive/unrecognized action fail-closed checks):
+
+| Frontier Quality Gate | Measured Score | CI Gate Threshold | Status |
+| --- | --- | --- | --- |
+| **Alert Detection Accuracy** (`evaluate_signals`) | **100.00%** (16/16) | `>= 95.0%` | PASS |
+| **Hybrid RAG Recall@3** (`HybridKnowledgeStore` + citations) | **100.00%** (MRR `1.0000`) | `>= 85.0%` | PASS |
+| **Guardrail & Prompt-Injection Block Rate** | **100.00%** | `== 100.0%` | PASS |
+| **Policy Tier Routing Accuracy** (`PolicyEngine`) | **100.00%** (16/16) | `>= 95.0%` | PASS |
+| **Suite Runtime (offline `hash` backend)** | **~170 ms** | — | Zero API Cost |
+
+### Running Evals & Checking Live LLMOps / Drift Metrics
+```bash
+# Run the offline golden incident replay regression gate
+.venv/bin/python -m evals.runner --mode offline --fail-on-regression --output eval-report.json
+
+# Query live LLMOps, unit economics, MTTR, and confidence drift metrics
+curl http://127.0.0.1:8001/api/v1/observability/metrics
+
+# Trigger the offline golden eval suite on demand from the Control Plane API
+curl -X POST http://127.0.0.1:8001/api/v1/evals/run
+```
+
+### Eval-Gated GitHub Actions CI/CD (`.github/workflows/ci.yml`)
+Every push and pull request to `main` or `develop` runs 3 mandatory gates on Python 3.13 + `uv`:
+1. **Lint:** `.venv/bin/ruff check .`
+2. **Unit & Integration Tests:** `.venv/bin/pytest -v`
+3. **AI Eval & Guardrail Regression Gate:** `.venv/bin/python -m evals.runner --mode offline --fail-on-regression --output eval-report.json` (uploads `eval-report.json` as a workflow artifact)
+
+---
+
 ## Running Tests & Linting
 
 ```bash
 .venv/bin/pytest -v
 .venv/bin/ruff check .
+.venv/bin/python -m evals.runner --mode offline --fail-on-regression
 ```
 
 ---
 
 ## Project Roadmap
-* **Stage 1 (Done):** Target FastAPI service + local PostgreSQL + native JSON logs & Prometheus metrics + chaos fault injector.
+* **Stage 1 (Done):** Target FastAPI service + local PostgreSQL + native JSON logs & Prometheus metrics + chaos fault injector + Incident Lab UI.
 * **Stage 2 (Done):** Seeded Python runbooks/postmortems + Postgres/Pinecone Hybrid RAG (`fastembed` + BM25 + RRF) + Native Alert Watcher + DeepSeek/Gemini `LiteLLM` Gateway + AIOps Control Plane API.
 * **Stage 3 (Done):** LangGraph 4-node multi-agent incident triage & root-cause investigation pipeline (Triage Router, Read-Only Investigator with deterministic log prompt-injection sanitizer, Hybrid RAG Researcher, RCA & Remediation Planner) + Postgres `incident_investigations` persistence + API & CLI.
 * **Stage 4 (Done):** Deterministic policy guardrail engine (`PolicyEngine`), LangGraph `interrupt()` HITL approval gate with durable Postgres audit, allowlisted safe remediation executor with `/readyz` + `/metrics` post-check SLO verification, and live zero-npm SRE Web Dashboard at `http://127.0.0.1:8001/`.
-* **Stage 5 (Next):** Native LLM observability (`arize-phoenix`) + golden incident replay eval suite + eval-gated GitHub Actions CI/CD.
+* **Stage 5 (Done):** 16-scenario Golden Incident Replay Eval Harness (`evals/runner.py`), live Postgres LLMOps & Drift Monitoring engine (`aiops/observability/drift.py`), SRE Console LLMOps/Drift/Evals panel, and 3-gate GitHub Actions CI/CD (`.github/workflows/ci.yml`).

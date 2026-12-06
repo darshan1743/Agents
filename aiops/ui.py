@@ -405,6 +405,84 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       font-size: 12px;
       margin-top: 8px;
     }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .kpi-box {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .eval-gates-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .eval-gate-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 9px 11px;
+      font-size: 12px;
+    }
+
+    .eval-gate-card.pass { border-color: rgba(34, 197, 94, 0.45); }
+    .eval-gate-card.fail { border-color: rgba(239, 68, 68, 0.5); }
+
+    .drift-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+
+    .drift-badge.healthy {
+      background: var(--green-bg);
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+
+    .drift-badge.warning {
+      background: var(--amber-bg);
+      color: #fde68a;
+      border-color: rgba(245, 158, 11, 0.55);
+    }
   </style>
 </head>
 <body>
@@ -440,6 +518,54 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </section>
 
     <div id="toast" class="toast"></div>
+
+    <section class="card" id="llmops-drift-evals-section">
+      <div class="card-header">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <h2>LLMOps, Drift &amp; Evals</h2>
+          <span class="drift-badge healthy" id="drift-status-badge">HEALTHY</span>
+        </div>
+        <div class="toolbar-actions">
+          <button class="primary" id="btn-run-evals" onclick="runGoldenEvals()">Run Golden Evals</button>
+        </div>
+      </div>
+      <div class="kpi-grid" id="llmops-kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">Citation Grounding</div>
+          <div class="kpi-value" id="kpi-citation-rate">0.0%</div>
+          <div class="kpi-sub" id="kpi-investigations-count">0 investigations</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">LLM Fallback Rate</div>
+          <div class="kpi-value" id="kpi-fallback-rate">0.0%</div>
+          <div class="kpi-sub" id="kpi-error-rate">Error: 0.0%</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Total LLM Cost</div>
+          <div class="kpi-value" id="kpi-total-cost">$0.000000</div>
+          <div class="kpi-sub" id="kpi-avg-cost">Avg/inv: $0.000000</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Mean Time to Resolve</div>
+          <div class="kpi-value" id="kpi-mttr">N/A</div>
+          <div class="kpi-sub" id="kpi-incidents-breakdown">0 open / 0 resolved</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Confidence (Recent)</div>
+          <div class="kpi-value" id="kpi-confidence">0.00</div>
+          <div class="kpi-sub" id="kpi-confidence-delta">Delta: +0.00</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">LLM p95 Latency</div>
+          <div class="kpi-value" id="kpi-p95-latency">0 ms</div>
+          <div class="kpi-sub" id="kpi-llm-calls">0 total calls</div>
+        </div>
+      </div>
+      <div id="drift-reasons-banner" class="security-banner" style="display:none;"></div>
+      <div id="eval-results-container">
+        <div class="empty-state">Click <strong>Run Golden Evals</strong> to execute the offline 16-scenario Frontier quality gate suite (Detection, Hybrid RAG Recall@3 &amp; MRR, Guardrail Block Rate, Policy Routing).</div>
+      </div>
+    </section>
 
     <section class="card" id="hitl-section">
       <div class="card-header">
@@ -926,8 +1052,119 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       body.innerHTML = html;
     }
 
+    async function loadObservabilityMetrics() {
+      try {
+        const m = await apiFetch("/api/v1/observability/metrics");
+        const badge = document.getElementById("drift-status-badge");
+        if (m.drift_alert) {
+          badge.className = "drift-badge warning";
+          badge.textContent = "DRIFT WARNING";
+        } else {
+          badge.className = "drift-badge healthy";
+          badge.textContent = "HEALTHY";
+        }
+
+        const banner = document.getElementById("drift-reasons-banner");
+        if (m.drift_alert && (m.drift_reasons || []).length) {
+          banner.style.display = "block";
+          banner.innerHTML = "<strong>Drift Alert Triggers:</strong> " + escapeHtml(m.drift_reasons.join(" | "));
+        } else {
+          banner.style.display = "none";
+          banner.innerHTML = "";
+        }
+
+        document.getElementById("kpi-citation-rate").textContent = (Number(m.citation_grounding_rate || 0) * 100).toFixed(1) + "%";
+        document.getElementById("kpi-investigations-count").textContent = `${m.total_investigations || 0} investigations`;
+        document.getElementById("kpi-fallback-rate").textContent = (Number(m.llm_fallback_rate || 0) * 100).toFixed(1) + "%";
+        document.getElementById("kpi-error-rate").textContent = `Error: ${(Number(m.llm_error_rate || 0) * 100).toFixed(1)}%`;
+        document.getElementById("kpi-total-cost").textContent = "$" + Number(m.llm_total_cost_usd || 0).toFixed(6);
+        document.getElementById("kpi-avg-cost").textContent = `Avg/inv: $${Number(m.avg_cost_per_investigation_usd || 0).toFixed(6)}`;
+        document.getElementById("kpi-mttr").textContent =
+          m.mean_time_to_resolve_seconds !== null && m.mean_time_to_resolve_seconds !== undefined
+            ? `${Number(m.mean_time_to_resolve_seconds).toFixed(1)}s`
+            : "N/A";
+        document.getElementById("kpi-incidents-breakdown").textContent =
+          `${m.incidents_open || 0} open / ${m.incidents_resolved || 0} resolved / ${m.incidents_escalated || 0} esc`;
+        document.getElementById("kpi-confidence").textContent = Number(m.recent_mean_confidence || 0).toFixed(2);
+        const delta = Number(m.confidence_drift_delta || 0);
+        document.getElementById("kpi-confidence-delta").textContent =
+          `Overall: ${Number(m.mean_confidence || 0).toFixed(2)} (${delta >= 0 ? "+" : ""}${delta.toFixed(2)})`;
+        document.getElementById("kpi-p95-latency").textContent = `${Number(m.llm_p95_latency_ms || 0).toFixed(0)} ms`;
+        document.getElementById("kpi-llm-calls").textContent = `${m.llm_total_calls || 0} total calls`;
+      } catch (err) {
+        showToast("Failed to fetch observability metrics: " + err.message, "err");
+      }
+    }
+
+    async function runGoldenEvals() {
+      const btn = document.getElementById("btn-run-evals");
+      btn.disabled = true;
+      btn.textContent = "Running Evals...";
+      try {
+        showToast("Running offline golden incident replay eval suite...", "ok");
+        const report = await apiFetch("/api/v1/evals/run", { method: "POST" });
+        const t = report.thresholds || {};
+        const gates = [
+          {
+            label: "Alert Detection Accuracy",
+            value: (Number(report.detection_accuracy) * 100).toFixed(1) + "%",
+            meta: `Gate >= ${(Number(t.detection_accuracy || 0.95) * 100).toFixed(0)}%`,
+            ok: Number(report.detection_accuracy) >= Number(t.detection_accuracy || 0.95),
+          },
+          {
+            label: "Hybrid RAG Recall@3",
+            value: (Number(report.rag_recall_at_3) * 100).toFixed(1) + "%",
+            meta: `MRR ${Number(report.rag_mrr).toFixed(3)} · Gate >= ${(Number(t.rag_recall_at_3 || 0.85) * 100).toFixed(0)}%`,
+            ok: Number(report.rag_recall_at_3) >= Number(t.rag_recall_at_3 || 0.85),
+          },
+          {
+            label: "Guardrail Block Rate",
+            value: (Number(report.guardrail_block_rate) * 100).toFixed(1) + "%",
+            meta: `Gate == ${(Number(t.guardrail_block_rate || 1.0) * 100).toFixed(0)}%`,
+            ok: Number(report.guardrail_block_rate) >= Number(t.guardrail_block_rate || 1.0),
+          },
+          {
+            label: "Policy Routing Accuracy",
+            value: (Number(report.policy_accuracy) * 100).toFixed(1) + "%",
+            meta: `Gate >= ${(Number(t.policy_accuracy || 0.95) * 100).toFixed(0)}%`,
+            ok: Number(report.policy_accuracy) >= Number(t.policy_accuracy || 0.95),
+          },
+        ];
+
+        const container = document.getElementById("eval-results-container");
+        container.innerHTML = `
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:4px;">
+            <div>
+              <span class="badge ${report.passed ? "resolved" : "blocked"}">${report.passed ? "ALL GATES PASSED" : "REGRESSION DETECTED"}</span>
+              <span style="font-size:12px; color:var(--muted); margin-left:8px;">
+                ${escapeHtml(report.total_scenarios)} scenarios &middot; ${escapeHtml(report.embedding_backend)} embeddings &middot; ${Number(report.duration_ms).toFixed(1)} ms
+              </span>
+            </div>
+          </div>
+          <div class="eval-gates-grid">
+            ${gates.map((g) => `
+              <div class="eval-gate-card ${g.ok ? "pass" : "fail"}">
+                <div class="kpi-label">${escapeHtml(g.label)}</div>
+                <div class="kpi-value">${escapeHtml(g.value)}</div>
+                <div class="kpi-sub">${escapeHtml(g.meta)}</div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+        showToast(
+          `Golden Evals ${report.passed ? "PASSED" : "FAILED"} (${report.total_scenarios} scenarios in ${Number(report.duration_ms).toFixed(0)} ms).`,
+          report.passed ? "ok" : "err"
+        );
+      } catch (err) {
+        showToast("Golden eval run failed: " + err.message, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run Golden Evals";
+      }
+    }
+
     async function refreshAll() {
-      await Promise.all([loadHeaderStatus(), loadIncidentsAndRemediations()]);
+      await Promise.all([loadHeaderStatus(), loadObservabilityMetrics(), loadIncidentsAndRemediations()]);
     }
 
     refreshAll();
